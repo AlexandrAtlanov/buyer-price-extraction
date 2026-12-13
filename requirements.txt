@@ -1,0 +1,7 @@
+torch==2.5.1
+transformers==5.14.1
+numpy>=1.26,<3
+safetensors>=0.4.3
+huggingface-hub>=1.0,<2
+tqdm>=4.66
+matplotlib>=3.8

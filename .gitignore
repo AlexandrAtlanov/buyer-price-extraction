@@ -1,0 +1,10 @@
+*
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/configs/
+!/configs/modernbert.json
+!/src/
+!/src/*.py
+!/tests/
+!/tests/*.py
