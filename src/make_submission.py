@@ -1,14 +1,13 @@
 """Подготовить и проверить первую сдачу расширенной контекстной модели."""
 
-import csv
 import json
 from hashlib import file_digest
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from time import perf_counter
 
 from src.context_snapshot import load_snapshot
-from src.data_io import NONE, read_dialogues, read_predictions
+from src.data_io import read_dialogues, read_predictions, write_answer
+from src.data_io import verify_answer as verify_answer  # Used by existing experiments.
 from src.experiment_context_val import FIT_VERSION, THRESHOLD
 from src.experiment_expanded_val import predict
 from src.experiment_val import input_rows
@@ -17,7 +16,6 @@ from src.metrics import evaluate
 
 COMMAND = "/usr/bin/python3 -m src.make_submission"
 FOLDER = Path("submissions/01_expanded_context")
-COLUMNS = ("chat_id", "target_price")
 
 
 def sha256(path):
@@ -37,50 +35,6 @@ def verify_val(model):
     if len(predictions) != len(current) or previous != current:
         raise ValueError("Ответы зафиксированной версии на val расходятся")
     return score["macro_f1"]
-
-
-def verify_answer(path, test, predictions):
-    with path.open(encoding="utf-8", newline="") as file:
-        if next(csv.reader(file), None) != list(COLUMNS):
-            raise ValueError(f"Неверный заголовок: {path}")
-    read_back = read_predictions(path)
-    by_id = {row["chat_id"]: row["payload"] for row in test}
-    ids = {row["chat_id"] for row in read_back}
-    if len(read_back) != len(ids) or ids != by_id.keys():
-        raise ValueError("ID в answer.csv расходятся с test.csv")
-    if read_back != predictions:
-        raise ValueError("Ответы изменились при обратном чтении CSV")
-
-    prices = commas = 0
-    for row in read_back:
-        chat_id, price = row["chat_id"], row["target_price"]
-        if price == NONE:
-            continue
-        if not any(not msg["side"] and price in msg["text"]
-                   for msg in by_id[chat_id]):
-            raise ValueError(f"Цена отсутствует у покупателя: {chat_id}")
-        prices += 1
-        commas += "," in price
-    return {"rows": len(read_back), "prices": prices,
-            "none": len(read_back) - prices, "prices_with_commas": commas}
-
-
-def write_answer(path, test, predictions):
-    if path.exists():
-        return verify_answer(path, test, predictions)
-    with NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
-                            dir=path.parent, delete=False) as file:
-        pending = Path(file.name)
-        try:
-            writer = csv.DictWriter(file, fieldnames=COLUMNS)
-            writer.writeheader()
-            writer.writerows(predictions)
-            file.close()
-            stats = verify_answer(pending, test, predictions)
-            pending.replace(path)
-        finally:
-            pending.unlink(missing_ok=True)
-    return stats
 
 
 def main():
