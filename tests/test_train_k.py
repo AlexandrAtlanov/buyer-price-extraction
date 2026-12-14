@@ -200,6 +200,8 @@ class StandaloneTests(unittest.TestCase):
         modules["tqdm"] = SimpleNamespace(tqdm=Progress)
         self.enterContext(patch.dict(sys.modules, modules))
         self.enterContext(patch("src.train_k.version", return_value="test"))
+        usage = self.enterContext(patch.object(train_k.training, "disk_usage"))
+        usage.return_value.free = 10 * 1024**3
         self.check_base = train_k.check_base
         self.enterContext(patch("src.train_k.check_base", return_value=100))
 

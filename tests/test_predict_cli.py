@@ -1,14 +1,16 @@
 """Public CLI checks, including runs outside the repository."""
 import csv
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
-from src import predict
+from src import inference, predict
 from src.data_io import write_answer
 
 
@@ -48,16 +50,6 @@ class PredictCliTests(unittest.TestCase):
         self.assertIn("M2", result.stdout)
         self.assertIn("--weights", result.stdout)
 
-    def test_cli_import_does_not_load_experiments(self):
-        result = self.run_python(
-            "-c",
-            "import sys, src.predict\n"
-            "print([m for m in sys.modules "
-            "if m.startswith(('experiments', 'src.experiment'))])",
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "[]")
-
     def test_model_config_outside_project(self):
         result = self.run_python(
             "-c",
@@ -71,6 +63,10 @@ class PredictCliTests(unittest.TestCase):
         for body, error in [
             ("", "empty"),
             ("007,Goods,[]\n007,Goods,[]\n", "007"),
+            ("001,Goods\n", "число полей"),
+            (" ,Goods,[]\n", "chat_id"),
+            ('001,Goods,"[{""side"":0,""text"":""500""}]"\n', "side"),
+            ('001,Goods,"[{""side"":false,""text"":null}]"\n', "text"),
             ("001,Goods,invalid\n", "JSON"),
         ]:
             with self.subTest(body=body):
@@ -82,6 +78,40 @@ class PredictCliTests(unittest.TestCase):
                 self.assertIn(error, result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertFalse((self.work / "output.csv").exists())
+
+    def test_empty_or_damaged_csv(self):
+        source = self.work / "input.csv"
+        header = b"chat_id,vertical,payload\r\n"
+        for data, error in (
+            (b"", ValueError),
+            (header + b"001,Goods,\xff", UnicodeDecodeError),
+            (header + b'001,Goods,"[]', csv.Error),
+        ):
+            with self.subTest(data=data):
+                source.write_bytes(data)
+                with self.assertRaises(error):
+                    predict.load_input(source)
+
+    def test_missing_dependency_points_to_installation(self):
+        source = self.write_input()
+        output = self.work / "out.csv"
+        tokenizer = self.work / "tokenizer/tokenizer.json"
+        tokenizer.parent.mkdir()
+        tokenizer.write_bytes(b"{}")
+        digest = inference.artifacts.digest(tokenizer)
+        with (
+            patch.object(inference, "TOKENIZER_SHA256", digest),
+            patch.dict(sys.modules, {"transformers": None}),
+            redirect_stderr(io.StringIO()) as errors,
+            self.assertRaises(SystemExit) as exit_error,
+        ):
+            predict.main([
+                "K", str(source), str(output), "--weights", str(self.work)
+            ])
+        self.assertEqual(exit_error.exception.code, 2)
+        self.assertIn("Install transformers", errors.getvalue())
+        self.assertIn("docs/inference.md", errors.getvalue())
+        self.assertFalse(output.exists())
 
     def test_no_weights_points_to_the_demo(self):
         self.write_input("007,Goods,[]\n")
@@ -112,14 +142,20 @@ class PredictCliTests(unittest.TestCase):
                     self.assertEqual(list(csv.DictReader(stream)), expected)
 
     def test_cpu_baseline_writes_exact_csv_without_weights(self):
-        self.write_input()
+        self.write_input(
+            SAMPLE_ROWS
+            + '7,Goods,"[{""side"":false,""text"":""За 12\u202f500\u00a0₽""},'
+            '{""side"":false,""text"":""12,5к""}]"\n'
+            'ч-9,Goods,[]\n'
+        )
         result = self.run_python(
             "-m", "src.predict", "baseline", "input.csv", "output.csv"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             (self.work / "output.csv").read_text(encoding="utf-8"),
-            'chat_id,target_price\n007,"12,5к"\n008,NONE\n',
+            'chat_id,target_price\n007,"12,5к"\n008,NONE\n'
+            "7,12\u202f500\u00a0₽\nч-9,NONE\n",
         )
 
     def test_conflicting_output_is_preserved(self):

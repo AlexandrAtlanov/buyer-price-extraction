@@ -22,6 +22,42 @@ class RubertSpanInputsTests(unittest.TestCase):
                 best = decode_window(row, window, [0, 10, 0, 0, 0], [0, 0, 0, 10, 100])
                 self.assertEqual(best, (expected, 20))
 
+    def test_overlap_recovers_price_cut_by_window_boundary(self):
+        class Tokenizer:
+            is_fast = True
+            cls_token_id, sep_token_id = 1, 2
+
+            def __call__(self, text, **kwargs):
+                offsets = [(0, 3), (3, 5), (5, 6), (6, 8), (8, 9)]
+                if text != "За 12,5к?":
+                    offsets = [(0, len(text))]
+                return {
+                    "input_ids": list(range(3, 3 + len(offsets))),
+                    "offset_mapping": offsets,
+                }
+
+        row = {
+            "vertical": "Goods",
+            "payload": [{"side": False, "text": "За 12,5к?"}],
+        }
+        occurrence = Occurrence(0, 3, 8, False, False, False)
+        separate = SpanEncoder(Tokenizer(), max_length=7, overlap=0)
+        self.assertEqual(
+            training_positions(separate.windows(row), occurrence),
+            ([], "no_complete_window"),
+        )
+        encoder = SpanEncoder(Tokenizer(), max_length=7, overlap=2)
+        windows = list(encoder.windows(row))
+        matches, loss = training_positions(windows, occurrence)
+        self.assertIsNone(loss)
+        (ids, start, end), = matches
+        self.assertEqual(ids, windows[1].ids)
+        starts = [0.0] * len(ids)
+        ends = starts.copy()
+        starts[start] = ends[end] = 10.0
+        best = decode_window(row, windows[1], starts, ends)
+        self.assertEqual(best, ("12,5к", 20))
+
     def test_gold_end_inside_token_is_reported_as_loss(self):
         window = Window([0, 1, 2], [None, Position(0, 3, 7), Position(0, 8, 14)])
         occurrence = Occurrence(0, 3, 11, False, False, False)
