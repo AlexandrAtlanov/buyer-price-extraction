@@ -22,6 +22,25 @@ TOKENIZER_SHA256 = (
 K = {f"fold_{i:02d}": 0.2 for i in range(1, 6)}
 C = {f"seed_{seed}": 1 / 3 for seed in (43, 17, 71)}
 CUTS = {"K": 0.95, "M2": 0.4339311445021301}
+# Манифесты калибровки M2 (фолды K) и Scheduler Ensemble (seed C).
+ARCHIVE_SHA256 = {
+    "fold_01":
+        "2e4135b1ce4de2261395b379a630a1148f03e684d40d4229bbc4c5b00822c4b2",
+    "fold_02":
+        "39211975c9003b50f195eb32d6e6b7acba22b635ea8c491c639c3e5a724a800c",
+    "fold_03":
+        "57c2487b6121b43246fe821852afd741e297f98aacfde584d6607cd7fb9a903c",
+    "fold_04":
+        "ebf3dc85df7b8899822382f7f03770db773b32de81f43d9b5a8da71a72ecaec9",
+    "fold_05":
+        "5189ed0ebbd7d89776c0e613ddb474003d74532281f41b9a213a5b55b0632aec",
+    "seed_43":
+        "51f6806c25ddb1cf3ff1b4a2a124feab1efbba91cc594562051118c5961efd76",
+    "seed_17":
+        "363898d2bf74fad1038cf38f976e2f38353342546478aaf112f33232c5c522a7",
+    "seed_71":
+        "2fa558ee75ed07deb8218dfcef10322c2fa00472f7bd8add50e64c1333afd7e8",
+}
 
 
 def add_logits(result, logits, weight):
@@ -193,6 +212,37 @@ def rank_spans(rows, ensemble, weights, tokenizer):
     return rank_windows(windows, scores)
 
 
+def check_snapshots(weights, ensemble):
+    """Проверить архивные модели до загрузки первого снимка на GPU."""
+    seen = {}
+    names = list(K)
+    if (weights / artifacts.TRAINING).exists():
+        if ensemble == "K":
+            return
+        # threshold_for уже сверил файлы с записями этого запуска.
+        for name in K:
+            record = artifacts.read_record(weights / name / artifacts.RECORD)
+            seen[record["files"]["model.safetensors"]] = name
+        names = []
+    if ensemble == "M2":
+        names.extend(C)
+    mismatches = []
+    for name in names:
+        path = weights / name / "model.safetensors"
+        if not path.is_file():
+            raise FileNotFoundError(f"Отсутствует файл снимка: {path}")
+        digest = artifacts.digest(path)
+        if digest in seen:
+            raise ValueError(f"Повтор снимка: {seen[digest]} и {name}")
+        seen[digest] = name
+        if digest != ARCHIVE_SHA256[name]:
+            mismatches.append(name)
+    if mismatches:
+        raise ValueError(
+            "SHA-256 не совпадает с архивом: " + ", ".join(mismatches)
+        )
+
+
 def predict_spans(rows, ensemble: str, weights) -> list[dict[str, str]]:
     """Извлечь цены из проверенных диалогов с помощью K или M2."""
     if ensemble not in CUTS:
@@ -211,6 +261,7 @@ def predict_spans(rows, ensemble: str, weights) -> list[dict[str, str]]:
 
     import transformers
 
+    check_snapshots(weights, ensemble)
     tokenizer = transformers.AutoTokenizer.from_pretrained(
         source, local_files_only=True, use_fast=True
     )

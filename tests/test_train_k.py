@@ -230,17 +230,67 @@ class StandaloneTests(unittest.TestCase):
         self.check_base = train_k.check_base
         self.enterContext(patch("src.train_k.check_base", return_value=100))
 
-    def test_legacy_thresholds_with_local_snapshots(self):
+    def legacy_weights(self):
         tokenizer = self.output / "tokenizer"
         tokenizer.mkdir(parents=True)
         Tokenizer().save_pretrained(tokenizer)
         digest = train_k.artifacts.digest(tokenizer / "tokenizer.json")
+        self.enterContext(patch.object(inference, "TOKENIZER_SHA256", digest))
+        hashes = {}
+        for name in (*inference.K, *inference.C):
+            folder = self.output / name
+            folder.mkdir()
+            path = folder / "model.safetensors"
+            path.write_bytes(name.encode())
+            hashes[name] = train_k.artifacts.digest(path)
+        self.enterContext(patch.object(inference, "ARCHIVE_SHA256", hashes))
+
+    def test_legacy_thresholds_with_local_snapshots(self):
+        self.legacy_weights()
         row = samples()[4]
         del row["target"]
-        with patch.object(inference, "TOKENIZER_SHA256", digest):
-            for name, price in (("K", "NONE"), ("M2", "4")):
-                answers = inference.predict_spans([row], name, self.output)
-                self.assertEqual(answers[0]["target_price"], price)
+        for name, price in (("K", "NONE"), ("M2", "4")):
+            answers = inference.predict_spans([row], name, self.output)
+            self.assertEqual(answers[0]["target_price"], price)
+
+    def test_duplicate_weights_before_model_loading(self):
+        self.legacy_weights()
+        for ensemble, name, copy in (
+            ("K", "fold_05", "fold_01"),
+            ("M2", "seed_71", "seed_43"),
+            ("M2", "seed_71", "fold_03"),
+        ):
+            with self.subTest(copy=copy):
+                path = self.output / name / "model.safetensors"
+                path.write_bytes(copy.encode())
+                with self.assertRaisesRegex(ValueError, "Повтор"):
+                    inference.predict_spans([], ensemble, self.output)
+                path.write_bytes(name.encode())
+        loader = sys.modules["transformers"].AutoModelForQuestionAnswering
+        loader.from_pretrained.assert_not_called()
+
+    def test_invalid_archive_before_inference(self):
+        self.legacy_weights()
+        path = self.output / "seed_17/model.safetensors"
+        path.write_bytes(b"damaged")
+        with self.assertRaisesRegex(ValueError, "SHA-256.*seed_17"):
+            inference.predict_spans([], "M2", self.output)
+        path.unlink()
+        with self.assertRaisesRegex(FileNotFoundError, "seed_17"):
+            inference.predict_spans([], "M2", self.output)
+        # K не требует моделей C.
+        self.assertEqual(inference.predict_spans([], "K", self.output), [])
+        (self.output / "fold_01/k_files.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "метаданные"):
+            inference.predict_spans([], "K", self.output)
+
+    def test_swapped_archive_folds(self):
+        self.legacy_weights()
+        for name, other in (("fold_01", "fold_02"), ("fold_02", "fold_01")):
+            path = self.output / name / "model.safetensors"
+            path.write_bytes(other.encode())
+        with self.assertRaisesRegex(ValueError, "SHA-256.*fold_01"):
+            inference.predict_spans([], "K", self.output)
 
     def test_changed_csv_blocks_resume(self):
         with patch("src.train_k.check_base", side_effect=KeyboardInterrupt):
@@ -343,6 +393,11 @@ class StandaloneTests(unittest.TestCase):
             inference.threshold_for(self.output, "M2"), 0.4339311445021301
         )
         self.assertEqual(len(inputs), report["rows"])
+        seed = self.output / "seed_43"
+        seed.mkdir()
+        (seed / "model.safetensors").write_bytes(b"synthetic")
+        with self.assertRaisesRegex(ValueError, "Повтор.*seed_43"):
+            predict([row], "M2", self.output)
         weights = self.output / "fold_02/model.safetensors"
         weights.write_bytes(b"bad")
         with self.assertRaises(ValueError):
