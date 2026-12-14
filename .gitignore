@@ -18,6 +18,3 @@
 !/examples/dialogues.csv
 !/docs/
 !/docs/*.md
-!/docs/test-scores.svg
-!/docs/validation-scores.svg
-!/docs/k-errors.svg
