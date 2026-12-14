@@ -80,5 +80,5 @@ python -m src.predict M2 dialogs.csv outputs/m2.csv --weights weights
 
 - [Обучение одного фолда K](../src/rumodernbert_kfold_train.py)
 - [Обучение ансамбля C](../src/experiment_rumodernbert_span_multiseed.py)
-- [Усреднение логитов](../src/experiment_m.py) и [порог M2](../src/experiment_m2.py)
-- [Командная строка и предсказания](../src/predict.py)
+- [Усреднение логитов](../src/experiment_m.py) и [порог M2](../experiments/experiment_m2.py)
+- [Командная строка](../src/predict.py) и [инференс K и M2](../src/inference.py)

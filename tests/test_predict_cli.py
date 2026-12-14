@@ -53,7 +53,7 @@ class PredictCliTests(unittest.TestCase):
             "-c",
             "import sys, src.predict\n"
             "print([m for m in sys.modules "
-            "if m.startswith('src.experiment')])",
+            "if m.startswith(('experiments', 'src.experiment'))])",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "[]")

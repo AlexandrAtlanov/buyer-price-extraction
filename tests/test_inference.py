@@ -19,7 +19,8 @@ class InferenceTests(unittest.TestCase):
                 sys.executable, "-B", "-S", "-c",
                 "import sys, src.predict, src.inference\n"
                 "print([m for m in sys.modules if m.startswith("
-                "('src.experiment', 'src.make_', 'torch', 'transformers'))])",
+                "('experiments', 'src.experiment', 'src.make_', "
+                "'torch', 'transformers'))])",
             ],
             cwd=Path(__file__).resolve().parents[1],
             capture_output=True, text=True, timeout=15,
@@ -36,7 +37,7 @@ class InferenceTests(unittest.TestCase):
                 inference.predict_spans([], "K", root)
 
     def test_settings_match_original_ensembles(self):
-        from src import experiment_m2 as ref
+        from experiments import experiment_m2 as ref
 
         self.assertEqual(inference.K, ref.cal.WEIGHTS)
         self.assertEqual(inference.C, ref.cal.MULTI.WEIGHTS)

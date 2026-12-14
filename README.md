@@ -62,4 +62,4 @@ python -B -m unittest discover -s tests -q
 python -B -m src.predict --help
 ```
 
-[Чтение и запись CSV](src/data_io.py) · [Декодирование](src/rubert_span_inputs.py) · [Метрика](src/metrics.py)
+[Структура проекта](docs/structure.md) · [Инференс](src/inference.py) · [Метрика](src/metrics.py)

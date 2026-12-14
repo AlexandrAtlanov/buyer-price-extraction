@@ -7,6 +7,8 @@
 !/configs/modernbert.json
 !/src/
 !/src/*.py
+!/experiments/
+!/experiments/*.py
 !/tests/
 !/tests/*.py
 !/.github/
