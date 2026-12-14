@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="244" viewBox="0 0 1040 244" role="img" aria-labelledby="title description">
+  <title id="title">Ошибки K на валидации</title>
+  <desc id="description">131 ошибка · 3 621 диалог. Неверная строка цены 53. Пропущенная цена 40. Ложная цена при NONE 38. Длина полосы равна доле среди всех ошибок.</desc>
+  <rect width="1040" height="244" rx="18" fill="#102535"/>
+  <g font-family="Inter, 'Segoe UI', Arial, sans-serif">
+    <text x="40" y="46" fill="#80e4cd" font-size="25" font-weight="600">Ошибки K на валидации</text>
+    <text x="1000" y="46" fill="#bfd0dc" font-size="20" text-anchor="end">131 ошибка · 3 621 диалог</text>
+    <path d="M40 69H1000" stroke="#365364"/>
+    <g fill="#f1f6fb" font-size="22">
+      <text x="40" y="110">Неверная строка цены</text>
+      <text x="40" y="158">Пропущенная цена</text>
+      <text x="40" y="206">Ложная цена при NONE</text>
+      <g text-anchor="end" font-weight="600">
+        <text x="1000" y="110">53</text>
+        <text x="1000" y="158">40</text>
+        <text x="1000" y="206">38</text>
+      </g>
+    </g>
+    <g fill="#284555">
+      <rect x="355" y="96" width="575" height="13" rx="6.5"/>
+      <rect x="355" y="144" width="575" height="13" rx="6.5"/>
+      <rect x="355" y="192" width="575" height="13" rx="6.5"/>
+    </g>
+    <g fill="#72dfc4">
+      <rect x="355" y="96" width="232.634" height="13" rx="6.5"/>
+      <rect x="355" y="144" width="175.573" height="13" rx="6.5"/>
+      <rect x="355" y="192" width="166.794" height="13" rx="6.5"/>
+    </g>
+  </g>
+</svg>

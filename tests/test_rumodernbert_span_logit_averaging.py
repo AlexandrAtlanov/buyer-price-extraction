@@ -3,8 +3,10 @@ from itertools import permutations
 from math import nextafter
 import unittest
 
+from experiments import (
+    experiment_rumodernbert_span_scheduler_ensemble as scheduler_ensemble,
+)
 from src import experiment_rumodernbert_span_logit_averaging as averaging
-from src import experiment_rumodernbert_span_scheduler_ensemble as scheduler_ensemble
 from src.data_io import signature
 from src.rubert_span_inputs import Position, Window, span_probability
 

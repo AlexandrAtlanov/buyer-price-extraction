@@ -1,0 +1,62 @@
+name: Python tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.12"]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
+      HF_HUB_OFFLINE: "1"
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run unit tests without third-party packages
+        run: python -B -S -m unittest discover -s tests -q
+      - name: Run public examples
+        run: python -B -S -m src.demo
+      - name: Check prediction CLI
+        run: python -B -S -m src.predict --help
+      - name: Check training CLI
+        run: python -B -S -m src.train_k --help
+      - name: Predict from a synthetic CSV
+        shell: python -B -S {0}
+        run: |
+          import csv
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          with tempfile.TemporaryDirectory() as directory:
+              source = Path(directory) / "диалоги 1.csv"
+              output = Path(directory) / "ответы.csv"
+              with open("examples/dialogues.csv", encoding="utf-8", newline="") as file:
+                  rows = list(csv.DictReader(file))
+              with source.open("w", encoding="utf-8", newline="") as file:
+                  writer = csv.DictWriter(file, ["chat_id", "vertical", "payload"])
+                  writer.writeheader()
+                  for row in rows:
+                      writer.writerow({key: row[key] for key in writer.fieldnames})
+              subprocess.run(
+                  [sys.executable, "-B", "-S", "-m", "src.predict", "baseline",
+                   source, output],
+                  check=True,
+              )
+              with output.open(encoding="utf-8", newline="") as file:
+                  answers = list(csv.DictReader(file))
+              assert [a["chat_id"] for a in answers] == [r["chat_id"] for r in rows]
+              assert [a["target_price"] for a in answers[:2]] == ["12,5к", "NONE"]

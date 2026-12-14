@@ -64,3 +64,8 @@ def select_price(candidates):
     """При равных значениях выбрать первый фрагмент."""
     best = max(candidates, key=lambda candidate: candidate.value, default=None)
     return best.fragment if best is not None else NONE
+
+
+def predict_baseline(dialogue: dict) -> str:
+    """Return the largest recognised amount from the buyer's messages."""
+    return select_price(find_candidates(dialogue["payload"]))

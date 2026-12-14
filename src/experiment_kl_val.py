@@ -15,7 +15,9 @@ from src.experiment_previous_message_by_vertical import prices_by_id
 OUT = ref.OUTPUT.parent / "rumodernbert_span_kl_val"
 AVG = cal.AVERAGING
 ROUTE = {"Goods": "K", "Transport": "K", "Realty": "C", "Services": "C"}
-CONFIG = state.read_json(Path("configs/modernbert.json"))
+CONFIG = state.read_json(
+    Path(__file__).resolve().parents[1] / "configs" / "modernbert.json"
+)
 
 
 def route(rows, answers):
