@@ -62,4 +62,4 @@ python -B -m unittest discover -s tests -q
 python -B -m src.predict --help
 ```
 
-[Структура проекта](docs/structure.md) · [Инференс](src/inference.py) · [Метрика](src/metrics.py)
+[Обучение и воспроизводимость](docs/training.md) · [Структура проекта](docs/structure.md) · [Инференс](src/inference.py) · [Метрика](src/metrics.py)

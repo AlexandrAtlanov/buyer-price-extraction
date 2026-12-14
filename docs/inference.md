@@ -72,13 +72,13 @@ python -m src.predict K dialogs.csv outputs/k.csv --weights weights
 python -m src.predict M2 dialogs.csv outputs/m2.csv --weights weights
 ```
 
-## Границы воспроизводимости
+## Совместимость с архивными снимками
 
-В открытой версии можно проверить числовое правило, метрику, синтетические примеры и логику декодера. Веса, исходные переписки, разбиения и промежуточные архивы закрыты. Для полного повторения исторического обучения одного клона репозитория недостаточно.
+Структура каталога для CLI отличается от структуры архивов обучения.
+Для K каждому `fold_XX` соответствует `weights/rumodernbert_span_kfold/fold_XX/final/`.
+Для C снимок seed 43 и токенизатор находятся в `weights/rumodernbert_span_v1/`.
+Снимки seed 17 и 71 находятся в `weights/rumodernbert_span_multiseed_v1/seed_XX/epoch_04/`.
+Укажите через `--weights` отдельный локальный каталог со [структурой для CLI](#снимки).
+Исходные архивы сохраните без изменений.
 
-Основные точки входа в исходный код
-
-- [Обучение одного фолда K](../src/rumodernbert_kfold_train.py)
-- [Обучение ансамбля C](../src/experiment_rumodernbert_span_multiseed.py)
-- [Усреднение логитов](../src/experiment_m.py) и [порог M2](../experiments/experiment_m2.py)
-- [Командная строка](../src/predict.py) и [инференс K и M2](../src/inference.py)
+[Подготовка данных и ограничения обучения](training.md) · [Структура проекта](structure.md)
