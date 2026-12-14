@@ -1,34 +1,10 @@
 """Extract buyer prices with a CPU baseline or the K and M2 ensembles."""
 import argparse
 import csv
-from array import array
 from pathlib import Path
 
 from src.baseline import predict_baseline
 from src.data_io import read_dialogues, write_answer
-
-
-def group(torch, transformers, tokenizer, rows, items, layout, root, weights):
-    from src import experiment_rumodernbert_span_logit_averaging as avg
-
-    batches = avg.batches_for(layout, avg.SPAN.rubert.BATCH_SIZE)
-    scores = [
-        (array("f", [0]) * len(w.ids), array("f", [0]) * len(w.ids))
-        for _, w in layout
-    ]
-    for name, weight in weights.items():
-        model = avg.SPAN.load_modern(torch, transformers, root / name)
-        model.eval()
-        with torch.inference_mode():
-            result = avg.capture_matching_logits(
-                torch, tokenizer, model, rows, items, layout, name
-            )
-        del model
-        values = avg.logits_by_window(result["batches"], batches)
-        for (start, end), (s, e) in zip(scores, values, strict=True):
-            avg.add_logits(start, s, weight)
-            avg.add_logits(end, e, weight)
-    return scores
 
 
 def predict(rows, ensemble, weights):
@@ -39,42 +15,9 @@ def predict(rows, ensemble, weights):
             for row in rows
         ]
 
-    source = weights / "tokenizer"
-    tokenizer_file = source / "tokenizer.json"
-    if not tokenizer_file.is_file():
-        raise FileNotFoundError(
-            f"Missing {tokenizer_file}. Try --weights or python -m src.demo"
-        )
+    from src.inference import predict_spans
 
-    # Keep model dependencies out of --help and CSV validation.
-    import torch
-    import transformers
-
-    from src import experiment_m2 as m2
-    from src import experiment_rumodernbert_span_logit_averaging as avg
-    from src import experiment_rumodernbert_span_multiseed as multi
-    from src import rumodernbert_kfold_calibration as folds
-    from src.make_submission import sha256
-
-    if sha256(tokenizer_file) != avg.SPAN.NEW_TOKENIZER_HASH:
-        raise ValueError("Unexpected tokenizer")
-    tokenizer = transformers.AutoTokenizer.from_pretrained(
-        source, local_files_only=True, use_fast=True
-    )
-    items = avg.encode_windows(rows, tokenizer)
-    layout = avg.validated_windows(
-        items, rows, tokenizer.cls_token_id, avg.SPAN.CONFIG["max_length"]
-    )
-    inputs = torch, transformers, tokenizer, rows, items, layout, weights
-    scores = group(*inputs, folds.WEIGHTS)
-    if ensemble == "M2":
-        c = group(*inputs, multi.WEIGHTS)
-        scores = [
-            (m2.m.mean(cs, ks), m2.m.mean(ce, ke))
-            for (cs, ce), (ks, ke) in zip(c, scores, strict=True)
-        ]
-    ranks = avg.decode_window_scores(rows, layout, scores)
-    return m2.predictions_at(ranks, m2.CUTS[ensemble])
+    return predict_spans(rows, ensemble, weights)
 
 
 def load_input(path: Path) -> list[dict]:
@@ -106,7 +49,7 @@ def main(argv=None):
         rows = load_input(args.dialogs)
         answers = predict(rows, args.ensemble, args.weights)
     except ModuleNotFoundError as exc:
-        if exc.name not in {"torch", "transformers"}:
+        if exc.name not in {"torch", "transformers", "tqdm"}:
             raise
         parser.error(
             f"Install {exc.name} as described in docs/inference.md "
