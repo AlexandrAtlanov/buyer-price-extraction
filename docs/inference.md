@@ -63,7 +63,13 @@ python -m src.predict --help
 | `weights/fold_01/` … `weights/fold_05/` | В каждом каталоге свои `config.json` и `model.safetensors` | K и M2 |
 | `weights/seed_43/`, `weights/seed_17/`, `weights/seed_71/` | Ещё три дообученных снимка | Только M2 |
 
-CLI проверяет SHA-256 файла `tokenizer.json` — `c166ae391d765915521dce27bf940cc9c7bff5050260f652f9327a7df1b9cd56`.
+Для исторических снимков CLI проверяет SHA-256 файла `tokenizer.json` — `c166ae391d765915521dce27bf940cc9c7bff5050260f652f9327a7df1b9cd56`.
+
+После [самостоятельного обучения K](training.md#самостоятельное-обучение-k) передайте в `--weights` весь каталог запуска.
+CLI проверит хеши файлов и прочитает порог из `calibration_k.json`.
+Оставьте рядом `training_k.json` и все файлы `k_files.json`.
+Для исторических снимков без этих метаданных сохраняются [прежние пороги K и M2](method.md#настройки-ансамблей).
+Новый порог K не применяется к M2.
 
 ### Предсказание
 

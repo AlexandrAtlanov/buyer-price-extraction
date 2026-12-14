@@ -3,8 +3,8 @@
 import math
 from array import array
 from ctypes import c_float
-from hashlib import file_digest
 
+from src import k_artifacts as artifacts
 from src.data_io import NONE
 from src.rubert_span_inputs import (
     MAX_LENGTH,
@@ -41,7 +41,8 @@ def mean(c, k):
     return result
 
 
-def decode(windows, scores, threshold):
+def rank_windows(windows, scores):
+    """Вернуть лучший фрагмент и его вероятность до применения порога."""
     best = {}
     for (row, window), (start, end) in zip(windows, scores, strict=True):
         key = row["chat_id"]
@@ -50,9 +51,17 @@ def decode(windows, scores, threshold):
         if candidate and (previous is None or candidate[1] > previous[1]):
             best[key] = candidate
 
+    return {key: span_probability(value) for key, value in best.items()}
+
+
+def decode(windows, scores, threshold):
+    """Применить порог к лучшему фрагменту каждого диалога."""
+    return _answers(rank_windows(windows, scores), threshold)
+
+
+def _answers(ranks, threshold):
     answers = []
-    for key, candidate in best.items():
-        text, probability = span_probability(candidate)
+    for key, (text, probability) in ranks.items():
         price = text if probability >= threshold else NONE
         answers.append({"chat_id": key, "target_price": price})
     return answers
@@ -135,27 +144,43 @@ def _group(torch, transformers, windows, pad, root, weights):
     return scores
 
 
-def predict_spans(rows, ensemble: str, weights) -> list[dict[str, str]]:
-    """Извлечь цены из проверенных диалогов с помощью K или M2."""
-    if ensemble not in CUTS:
-        raise ValueError(f"Неизвестный ансамбль: {ensemble!r}")
+def threshold_for(weights, ensemble: str) -> float:
+    """Использовать исторический порог только для архивных снимков."""
+    training = weights / artifacts.TRAINING
+    report = weights / artifacts.CALIBRATION
+    if not training.exists() and not report.exists():
+        names = ("tokenizer", *K)
+        if any((weights / name / artifacts.RECORD).exists() for name in names):
+            raise ValueError("Утеряны метаданные запуска K")
+        return CUTS[ensemble]
 
-    source = weights / "tokenizer"
-    tokenizer_file = source / "tokenizer.json"
-    if not tokenizer_file.is_file():
-        raise FileNotFoundError(
-            f"Missing {tokenizer_file}. Try --weights or python -m src.demo"
-        )
-    with tokenizer_file.open("rb") as stream:
-        if file_digest(stream, "sha256").hexdigest() != TOKENIZER_SHA256:
-            raise ValueError("Unexpected tokenizer")
+    result = artifacts.read_record(report)
+    threshold = result.get("threshold")
+    if type(threshold) not in (int, float) or not 0 < threshold <= 1:
+        raise ValueError(f"Неверный порог K в {report}")
+    settings = artifacts.read_record(training)
+    grid = settings.get("grid")
+    if not isinstance(grid, list) or threshold not in grid:
+        raise ValueError(f"Порог отсутствует в сетке {training}")
+    if settings.get("smoke") or settings.get("weights") != K:
+        raise ValueError("Порог не соответствует параметрам обучения K")
+    run = artifacts.digest(training)
+    if result.get("run") != run:
+        raise ValueError("Калибровка относится к другому запуску K")
+    checked = {
+        name: artifacts.verify(weights / name, run)
+        for name in ("tokenizer", *K)
+    }
+    if checked != result.get("snapshots"):
+        raise ValueError("Снимки K изменены после калибровки")
+    return threshold if ensemble == "K" else CUTS[ensemble]
 
+
+def rank_spans(rows, ensemble, weights, tokenizer):
+    """Рассчитать оценки до порога на диалогах без разметки."""
     import torch
     import transformers
 
-    tokenizer = transformers.AutoTokenizer.from_pretrained(
-        source, local_files_only=True, use_fast=True
-    )
     windows = list(_windows(rows, tokenizer))
     inputs = torch, transformers, windows, tokenizer.pad_token_id, weights
     scores = _group(*inputs, K)
@@ -165,4 +190,28 @@ def predict_spans(rows, ensemble: str, weights) -> list[dict[str, str]]:
         scores = (
             (mean(cs, ks), mean(ce, ke)) for (cs, ce), (ks, ke) in pairs
         )
-    return decode(windows, scores, CUTS[ensemble])
+    return rank_windows(windows, scores)
+
+
+def predict_spans(rows, ensemble: str, weights) -> list[dict[str, str]]:
+    """Извлечь цены из проверенных диалогов с помощью K или M2."""
+    if ensemble not in CUTS:
+        raise ValueError(f"Неизвестный ансамбль: {ensemble!r}")
+
+    threshold = threshold_for(weights, ensemble)
+    source = weights / "tokenizer"
+    tokenizer_file = source / "tokenizer.json"
+    if not tokenizer_file.is_file():
+        raise FileNotFoundError(
+            f"Missing {tokenizer_file}. Try --weights or python -m src.demo"
+        )
+    if (not (weights / artifacts.TRAINING).exists()
+            and artifacts.digest(tokenizer_file) != TOKENIZER_SHA256):
+        raise ValueError("Unexpected tokenizer")
+
+    import transformers
+
+    tokenizer = transformers.AutoTokenizer.from_pretrained(
+        source, local_files_only=True, use_fast=True
+    )
+    return _answers(rank_spans(rows, ensemble, weights, tokenizer), threshold)
