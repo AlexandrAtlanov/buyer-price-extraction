@@ -7,6 +7,7 @@ import os
 import pickle
 import platform
 import random
+from collections import Counter
 from importlib.metadata import version
 from operator import itemgetter
 from pathlib import Path
@@ -17,10 +18,11 @@ from src import inference
 from src import k_artifacts as artifacts
 from src import rumodernbert_kfold_state as state
 from src import rumodernbert_kfold_train as training
+from src.audit_fit_positions import buyer_occurrences
 from src.data_io import NONE, VERTICALS, read_dialogues
 from src.dev_split import DEV_FRACTION, SEED, make_split
 from src.experiment_val import input_rows
-from src.rubert_span_inputs import SpanEncoder
+from src.rubert_span_inputs import SpanEncoder, training_positions
 
 
 def prepare(train, val):
@@ -31,6 +33,52 @@ def prepare(train, val):
     calibration.sort(key=key)
     pool = fit + sorted(dev, key=key)
     return state.make_folds(pool, calibration), calibration
+
+
+def exclusion_reason(encoder, row):
+    """Уточнить причину только для диалога без размеченных окон."""
+    valid = [
+        pos for pos in buyer_occurrences(row)
+        if not pos.inside_number and not pos.in_escape
+    ]
+    if not valid:
+        return "missing"
+    if len(valid) > 1:
+        return "ambiguous"
+    _, reason = training_positions(encoder.windows(row), valid[0])
+    if reason is None:
+        raise ValueError("Разметка окон расходится с границами ответа")
+    return reason
+
+
+def encode_pool(encoder, folds):
+    """Разметить каждый диалог один раз и отдельно описать части фолдов."""
+    pool = folds[0][0] + folds[0][1]
+    encoded = {}
+    excluded = {}
+    for row in pool:
+        key = row["chat_id"]
+        encoded[key] = training.epochs.labeled_windows(encoder, [row])
+        if not encoded[key]:
+            excluded[key] = exclusion_reason(encoder, row)
+
+    def summary(rows):
+        ids = [row["chat_id"] for row in rows]
+        reasons = Counter(excluded[key] for key in ids if key in excluded)
+        positive = sum(row["target"] != NONE for row in rows)
+        return {
+            "dialogues": len(rows), "positive": positive,
+            "negative": len(rows) - positive,
+            "used": len(rows) - reasons.total(), "excluded": reasons.total(),
+            "reasons": dict(reasons),
+            "windows": sum(len(encoded[key]) for key in ids),
+        }
+
+    parts = {
+        name: {"train": summary(fit), "holdout": summary(held)}
+        for name, (fit, held) in zip(state.LABELS, folds)
+    }
+    return encoded, {"pool": summary(pool), "folds": parts}
 
 
 def calibrate(rows, ranks):
@@ -223,11 +271,7 @@ def run(args):
         )
         training.SPAN.old.verify_decoding(tokenizer, trim_offsets=True)
         encoder = SpanEncoder(tokenizer, trim_offsets=True)
-        pool = folds[0][0] + folds[0][1]
-        encoded = {
-            row["chat_id"]: training.epochs.labeled_windows(encoder, [row])
-            for row in pool
-        }
+        encoded, statistics = encode_pool(encoder, folds)
         if args.smoke:
             import numpy as np
 
@@ -235,7 +279,9 @@ def run(args):
                 torch, transformers, np, tokenizer,
                 training.examples_for(folds[0][0], encoded),
             )
-            state.freeze_json(output / "smoke.json", result)
+            state.freeze_json(output / "smoke.json", dict(
+                result, examples=statistics,
+            ))
             print(f"Пробный шаг выполнен. Loss {result['loss']:.5f}")
             return None
 
@@ -257,7 +303,7 @@ def run(args):
         threshold, metrics = calibrate(calibration, ranks)
         state.freeze_json(report, dict(
             threshold=threshold, metrics=metrics, run=run_id,
-            snapshots=snapshots, rows=len(calibration),
+            snapshots=snapshots, rows=len(calibration), examples=statistics,
         ))
         return threshold
 

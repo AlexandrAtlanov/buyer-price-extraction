@@ -29,6 +29,31 @@ def samples():
 
 
 class TrainingTests(unittest.TestCase):
+    def test_example_statistics(self):
+        rows = samples()[:5]
+        for row, text, target in zip(
+            rows, ["нет " * 300, "12", "12 000", "12 и 12", "слово"],
+            ["NONE", "12", "12", "12", "лов"], strict=True,
+        ):
+            row["payload"][0]["text"] = text
+            row["target"] = target
+        encoder = train_k.SpanEncoder(Tokenizer(), trim_offsets=True)
+        encoded, stats = train_k.encode_pool(encoder, [(rows[:3], rows[3:])])
+        for row in rows:
+            self.assertEqual(
+                encoded[row["chat_id"]],
+                train_k.training.epochs.labeled_windows(encoder, [row]),
+            )
+        self.assertEqual(stats["pool"], {
+            "dialogues": 5, "positive": 4, "negative": 1,
+            "used": 2, "excluded": 3,
+            "reasons": {"missing": 1, "ambiguous": 1, "both_boundaries": 1},
+            "windows": 4,
+        })
+        fold = stats["folds"]["fold_01"]
+        self.assertEqual(fold["train"]["used"], 2)
+        self.assertEqual(fold["holdout"]["excluded"], 2)
+
     def test_splits_are_disjoint_and_repeatable(self):
         rows = samples()
         val = [dict(rows[0], chat_id="val"), dict(rows[1], payload=[])]
@@ -258,6 +283,9 @@ class StandaloneTests(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt):
             train_k.main(self.args)
         self.assertEqual(self.saved["epoch"], 1)
+        settings = self.output / "training_k.json"
+        original_settings = settings.read_bytes()
+        self.assertNotIn("examples", json.loads(original_settings))
         marker = self.output / "checkpoints/fold_01/resume.json"
         original = marker.read_bytes()
         marker.write_bytes(b"{}")
@@ -276,6 +304,15 @@ class StandaloneTests(unittest.TestCase):
         train_k.main(self.args + ["--resume"])
         self.assertEqual(self.optimizer.load_state_dict.call_count, 1)
         self.assertFalse(checkpoint.exists())
+        self.assertEqual(settings.read_bytes(), original_settings)
+        report = json.loads((self.output / "calibration_k.json").read_bytes())
+        stats = report["examples"]
+        self.assertEqual(len(stats["folds"]), 5)
+        self.assertEqual(stats["pool"]["dialogues"], 64)
+        self.assertEqual(stats["pool"]["windows"], 64)
+        self.assertEqual(sum(
+            fold["train"]["windows"] for fold in stats["folds"].values()
+        ), 256)
         record = self.output / "fold_01/k_files.json"
         history = json.loads(record.read_bytes())["history"]
         self.assertEqual([row["epoch"] for row in history], [1, 2, 3, 4])
