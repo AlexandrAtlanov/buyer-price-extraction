@@ -4,11 +4,11 @@ import csv
 from pathlib import Path
 
 from src.baseline import predict_baseline
-from src.data_io import read_dialogues, write_answer
+from src.data_io import payloads_by_id, read_dialogues, write_answer
 
 
-def predict(rows, ensemble, weights):
-    """Load ML dependencies only for the K and M2 ensembles."""
+def predict(rows, ensemble: str, weights: Path) -> list[dict[str, str]]:
+    """Получить ответы числового правила или ансамбля для каждого диалога."""
     if ensemble == "baseline":
         return [
             {"chat_id": row["chat_id"], "target_price": predict_baseline(row)}
@@ -21,19 +21,15 @@ def predict(rows, ensemble, weights):
 
 
 def load_input(path: Path) -> list[dict]:
+    """Прочитать непустой CSV с уникальными идентификаторами диалогов."""
     rows = read_dialogues(path, labeled=False)
     if not rows:
         raise ValueError("Input CSV is empty")
-    seen = set()
-    for row in rows:
-        key = row["chat_id"]
-        if key in seen:
-            raise ValueError(f"Duplicate chat_id: {key!r}")
-        seen.add(key)
+    payloads_by_id(rows)
     return rows
 
 
-def main(argv=None):
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ensemble", choices=["baseline", "K", "M2"])
     parser.add_argument(

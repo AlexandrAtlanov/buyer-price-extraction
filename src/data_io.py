@@ -17,10 +17,12 @@ def signature(dialogue):
     return tuple((msg["side"], msg["text"]) for msg in dialogue["payload"])
 
 
-def _read_rows(path, columns):
+def _read_rows(path, columns, *, fixed_order=False):
     with Path(path).open(encoding="utf-8", newline="") as file:
         reader = csv.DictReader(file, strict=True)
         header = reader.fieldnames or []
+        if fixed_order and tuple(header) != columns:
+            raise ValueError(f"Неверный заголовок: {path}")
         if len(header) != len(columns) or set(header) != set(columns):
             raise ValueError(f"{path}: ожидаются колонки {', '.join(columns)}")
 
@@ -34,12 +36,12 @@ def _read_rows(path, columns):
             yield location, row
 
 
-def read_predictions(path):
+def read_predictions(path: str | Path) -> list[dict[str, str]]:
     """Вернуть строки chat_id и target_price в исходном виде."""
     return [row for _, row in _read_rows(path, ANSWER_COLUMNS)]
 
 
-def read_dialogues(path, *, labeled):
+def read_dialogues(path: str | Path, *, labeled: bool) -> list[dict]:
     """Прочитать диалоги, сохранив ID, текст и порядок сообщений."""
     columns = ("chat_id", "vertical", "payload")
     if labeled:
@@ -69,12 +71,23 @@ def read_dialogues(path, *, labeled):
     return dialogues
 
 
-def verify_answer(path, test, predictions):
-    with path.open(encoding="utf-8", newline="") as file:
-        if next(csv.reader(file), None) != list(ANSWER_COLUMNS):
-            raise ValueError(f"Неверный заголовок: {path}")
-    read_back = read_predictions(path)
-    by_id = {row["chat_id"]: row["payload"] for row in test}
+def payloads_by_id(rows) -> dict[str, list[dict]]:
+    """Сопоставить ID и реплики. Отклонить повторяющиеся ID."""
+    by_id = {}
+    for row in rows:
+        chat_id = row["chat_id"]
+        if chat_id in by_id:
+            raise ValueError(f"Повторный chat_id в диалогах: {chat_id!r}")
+        by_id[chat_id] = row["payload"]
+    return by_id
+
+
+def verify_answer(path: Path, test, predictions) -> dict[str, int]:
+    """Сверить CSV с прогнозами и исходными репликами покупателей."""
+    by_id = payloads_by_id(test)
+    read_back = [
+        row for _, row in _read_rows(path, ANSWER_COLUMNS, fixed_order=True)
+    ]
     ids = {row["chat_id"] for row in read_back}
     if len(read_back) != len(ids) or ids != by_id.keys():
         raise ValueError("ID ответов расходятся с ID входных диалогов")
@@ -86,8 +99,9 @@ def verify_answer(path, test, predictions):
         chat_id, price = row["chat_id"], row["target_price"]
         if price == NONE:
             continue
-        if not any(not msg["side"] and price in msg["text"]
-                   for msg in by_id[chat_id]):
+        if not any(
+            not msg["side"] and price in msg["text"] for msg in by_id[chat_id]
+        ):
             raise ValueError(f"Цена отсутствует у покупателя: {chat_id}")
         prices += 1
         commas += "," in price
@@ -99,7 +113,7 @@ def verify_answer(path, test, predictions):
     }
 
 
-def write_answer(path, test, predictions):
+def write_answer(path: Path, test, predictions) -> dict[str, int]:
     """Проверить существующие ответы или атомарно сохранить новый CSV."""
     if path.exists():
         return verify_answer(path, test, predictions)

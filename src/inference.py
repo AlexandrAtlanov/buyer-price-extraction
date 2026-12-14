@@ -135,7 +135,11 @@ def _group(torch, transformers, windows, pad, root, weights):
     return scores
 
 
-def predict_spans(rows, ensemble, weights):
+def predict_spans(rows, ensemble: str, weights) -> list[dict[str, str]]:
+    """Извлечь цены из проверенных диалогов с помощью K или M2."""
+    if ensemble not in CUTS:
+        raise ValueError(f"Неизвестный ансамбль: {ensemble!r}")
+
     source = weights / "tokenizer"
     tokenizer_file = source / "tokenizer.json"
     if not tokenizer_file.is_file():

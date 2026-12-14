@@ -98,3 +98,7 @@ class InferenceTests(unittest.TestCase):
         for value in (math.inf, -math.inf, math.nan):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 inference.add_logits(values, [value], 0.5)
+
+    def test_unknown_ensemble_fails_before_reading_weights(self):
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            inference.predict_spans([], "unknown", Path("weights"))
