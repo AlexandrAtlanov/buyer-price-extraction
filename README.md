@@ -15,7 +15,7 @@
 
 ## Результаты
 
-![F1 ансамбля K на закрытом тесте по категориям. Transport 0,952. Goods 0,931. Realty 0,891. Services 0,781.](docs/test-scores.svg)
+На закрытом тесте F1 ансамбля K составил 0,952 для Transport, 0,931 для Goods, 0,891 для Realty и 0,781 для Services.
 
 [Ансамбль K](docs/experiments.md#k) объединяет пять моделей. В [M2](docs/experiments.md#m2) к ним добавлены ещё три. На валидации M2 опередил K на 0,00344 macro-F1. На [закрытом тесте](docs/experiments.md#закрытый-тест) K опередил M2 на 0,00661.
 
